@@ -1,145 +1,97 @@
 # Cogniva
 
-Cogniva je web aplikacija koja korisniku omogućava da otpremi PDF ili DOCX dokument, obradi njegov sadržaj i zatim koristi AI za postavljanje pitanja i generisanje sažetaka. Projekat je napravljen kao praktičan primer povezivanja klasičnog informacionog sistema sa velikim jezičkim modelima.
+Cogniva is a web application for working with your own documents. You upload a PDF or DOCX file, the system processes its text, and you can then ask questions about it and get answers with cited sources, or generate a summary. It is a practical example of connecting a classic information system with large language models through RAG (Retrieval-Augmented Generation).
 
-Korisnički interfejs je na srpskom jeziku, latinicom, dok su nazivi klasa, metoda, API endpointa i ostali tehnički delovi koda na engleskom.
+The user interface is in Serbian; class names, methods, API endpoints and other technical parts of the code are in English.
 
-## O projektu
+## How it works
 
-Korisnik prvo pravi nalog i prijavljuje se. Nakon toga može da otpremi PDF ili DOCX dokument. Sistem iz dokumenta izdvaja tekst, deli ga na manje delove (chunkove) i za svaki deo generiše embedding, odnosno vektorsku reprezentaciju teksta. Embeddings se čuvaju u PostgreSQL bazi uz pgvector ekstenziju.
+### Document processing
 
-Kada korisnik započne razgovor, bira jedan ili više obrađenih dokumenata. Pitanje se takođe pretvara u embedding, a semantička pretraga pronalazi delove dokumenata koji su mu najsličniji. Ti delovi se prosleđuju jezičkom modelu, koji na osnovu njih sastavlja odgovor. Uz odgovor se prikazuju i korišćeni izvori, kao što su naziv dokumenta, stranica i relevantan deo teksta.
+```text
+Upload → text extraction → chunking → embedding generation → storage in PostgreSQL/pgvector
+```
 
-Za obrađene dokumente može se generisati i AI sažetak. Sažetak se čuva uz dokument i po potrebi može ponovo da se generiše.
+PdfPig reads text from PDF files page by page. Open XML SDK reads paragraphs, headings, lists and tables from DOCX files. The extracted text is normalized and split into smaller chunks, so that search later returns only the relevant parts.
 
-## Korišćene tehnologije
+An embedding is generated for every chunk and stored in a pgvector column, so the system compares the meaning of texts, not only their exact words. A document moves through the statuses `Uploaded`, `Processing`, `Ready` or `Failed`.
 
-Backend:
+### Asking questions
 
-- ASP.NET Core i .NET 8
-- Entity Framework Core
-- PostgreSQL
-- pgvector
-- JWT autentifikacija
+```text
+Question → question embedding → semantic search → relevant chunks → language model → answer with sources
+```
 
-Frontend:
+The language model never receives the whole document, only the chunks that semantic search found relevant. Answers stay tied to the selected documents, and each answer shows its sources: document name, page and the relevant passage.
 
-- React
-- TypeScript
-- Vite
-- React Router
-- Axios
+### AI summaries
 
-AI:
+Shorter documents, up to a configurable limit, are summarized in a single model call. Longer documents are grouped into larger sections, each section gets a partial summary, and the partial results are combined into the final summary (map-reduce). This needs far fewer AI calls than summarizing every chunk separately.
 
-- Ollama
-- Qwen
-- embeddinggemma
-- RAG
-- embeddings i semantička pretraga
+## Tech stack
 
-Rad sa dokumentima:
+- **Backend:** ASP.NET Core (.NET 8), Entity Framework Core, PostgreSQL, pgvector, JWT authentication, Swagger / OpenAPI
+- **Frontend:** React, TypeScript, Vite, React Router, Axios
+- **AI:** Ollama with local models, RAG, embeddings, semantic search
+- **Documents:** PdfPig (PDF), Open XML SDK (DOCX)
+- **Other:** Docker and Docker Compose, xUnit
 
-- PdfPig za PDF dokumente
-- Open XML SDK za DOCX dokumente
+## Features
 
-Ostalo:
+- Registration, login and JWT authentication
+- PDF and DOCX upload, listing and deletion
+- Text extraction, chunking and embedding generation
+- Semantic search with pgvector
+- Conversations over one or more documents, with saved history
+- Source citations for every answer
+- AI document summaries
+- Retry of a failed AI answer
+- Dashboard with a basic overview
 
-- Docker i Docker Compose
-- xUnit
-- Swagger / OpenAPI
+Each user can access only their own documents and conversations.
 
-## Struktura projekta
+## Project structure
 
 ```text
 Cogniva/
 ├── backend/
-│   ├── Cogniva.Api/
-│   ├── Cogniva.Api.Tests/
+│   ├── Cogniva.Api/          ASP.NET Core API: models, services, migrations, AI integration
+│   ├── Cogniva.Api.Tests/    xUnit tests
 │   └── Cogniva.sln
-├── frontend/
+├── frontend/                 React + TypeScript client
 ├── docker-compose.yml
 └── README.md
 ```
 
-U folderu `backend/Cogniva.Api` nalazi se ASP.NET Core API, pristup bazi, modeli, servisi, migracije i povezivanje sa AI servisom. Backend testovi su izdvojeni u `backend/Cogniva.Api.Tests`.
+## Running locally
 
-Frontend se nalazi u folderu `frontend`. Napravljen je pomoću Reacta i TypeScripta, a komunikacija sa backendom ide preko Axios klijenta.
-
-## Kako aplikacija radi
-
-### Obrada dokumenta
-
-```text
-Otpremanje
-→ ekstrakcija teksta
-→ podela na chunkove
-→ generisanje embeddinga
-→ čuvanje u PostgreSQL/pgvector
-```
-
-PdfPig čita tekst iz PDF dokumenta po stranicama. Open XML SDK čita pasuse, naslove, liste i tabele iz DOCX dokumenta. Izdvojeni tekst se zatim normalizuje i deli na manje delove, kako bi kasnija pretraga mogla da pronađe samo relevantan sadržaj.
-
-Za svaki chunk se generiše embedding. Vektori se čuvaju u pgvector koloni i koriste za poređenje značenja tekstova, a ne samo njihovih tačnih reči. Dokument kroz obradu prolazi kroz statuse `Uploaded`, `Processing`, `Ready` ili `Failed`, koji se u interfejsu prikazuju na srpskom.
-
-### Postavljanje pitanja
-
-```text
-Pitanje korisnika
-→ embedding pitanja
-→ semantička pretraga
-→ relevantni chunkovi
-→ jezički model
-→ odgovor sa izvorima
-```
-
-Ovaj pristup se obično naziva RAG (Retrieval-Augmented Generation). Jezički model ne dobija ceo dokument, već samo delove koje je semantička pretraga pronašla kao relevantne. Na taj način odgovor ostaje vezan za izabrane dokumente, a korisnik može da proveri izvore.
-
-### AI sažetak
-
-Kraći dokumenti, do konfigurisanog limita, sažimaju se jednim pozivom jezičkom modelu. Duži dokumenti se grupišu u veće celine, za svaku se pravi parcijalni sažetak, a zatim se parcijalni rezultati spajaju u konačan sažetak. Ovakav postupak smanjuje broj AI poziva u odnosu na sažimanje svakog chunka posebno.
-
-## Pokretanje projekta
-
-### Preduslovi
-
-Potrebno je instalirati:
+### Prerequisites
 
 - .NET 8 SDK
-- Node.js 20 ili noviji
-- pnpm
-- PostgreSQL ili Docker sa Docker Compose podrškom
+- Node.js 20 or newer, and pnpm
+- PostgreSQL, or Docker with Docker Compose
 - Ollama
 
-### PostgreSQL i pgvector
+### PostgreSQL and pgvector
 
-Iz root foldera projekta pokrenuti:
+From the project root:
 
 ```bash
 docker compose up -d postgres
-docker compose ps
 ```
 
-PostgreSQL je dostupan na portu `5432`. Podrazumevana razvojna baza je `cogniva`, sa korisnikom `cogniva` i lozinkom `cogniva_dev`. Podaci se čuvaju u Docker volume-u i ostaju sačuvani nakon restarta kontejnera.
-
-Kontejner se zaustavlja komandom:
-
-```bash
-docker compose down
-```
-
-Komanda `docker compose down -v` briše i lokalni volume sa podacima, pa je treba koristiti samo kada je to namerno.
+PostgreSQL runs on port `5432`. The default development database is `cogniva`, with user `cogniva` and password `cogniva_dev`. Data is kept in a Docker volume. `docker compose down` stops the container; `docker compose down -v` also deletes the data volume.
 
 ### Backend
 
-Pre prvog pokretanja potrebno je podesiti konekciju ka bazi i JWT secret:
+Set the database connection and the JWT secret before the first run:
 
 ```bash
 dotnet user-secrets set "Database:ConnectionString" "Host=localhost;Port=5432;Database=cogniva;Username=cogniva;Password=cogniva_dev" --project backend/Cogniva.Api
-dotnet user-secrets set "Jwt:Secret" "lokalni-razvojni-secret-koji-ima-najmanje-32-karaktera" --project backend/Cogniva.Api
+dotnet user-secrets set "Jwt:Secret" "a-local-development-secret-of-at-least-32-characters" --project backend/Cogniva.Api
 ```
 
-Zatim se paketi vraćaju, migracije primenjuju i backend pokreće sledećim komandama:
+Then restore packages, apply migrations and start the API:
 
 ```bash
 dotnet restore backend/Cogniva.sln --configfile NuGet.Config
@@ -147,16 +99,12 @@ dotnet ef database update --project backend/Cogniva.Api --startup-project backen
 dotnet run --project backend/Cogniva.Api
 ```
 
-Razvojni API je podrazumevano dostupan na `http://localhost:5080`.
+The API runs on `http://localhost:5080` by default.
 
-- Health provera: `http://localhost:5080/api/health`
+- Health check: `http://localhost:5080/api/health`
 - Swagger: `http://localhost:5080/swagger`
 
-Ako terminal prikaže drugi port, treba koristiti adresu iz terminala.
-
 ### Frontend
-
-U novom terminalu pokrenuti:
 
 ```bash
 cd frontend
@@ -164,21 +112,15 @@ pnpm install
 pnpm dev
 ```
 
-Frontend je podrazumevano dostupan na `http://localhost:5173`. Production build se proverava komandom:
+The frontend runs on `http://localhost:5173`. Check the production build with `pnpm build`.
 
-```bash
-pnpm build
-```
+## Ollama and models
 
-## Ollama i AI modeli
+The local configuration uses three models:
 
-Lokalna konfiguracija projekta koristi tri modela:
-
-- `embeddinggemma` pravi vektorske reprezentacije dokumenata i pitanja
-- `qwen3:4b-instruct` generiše odgovore u razgovorima
-- `qwen3:1.7b` generiše sažetke dokumenata
-
-Modeli se preuzimaju ručno:
+- `embeddinggemma` creates vector representations of documents and questions
+- `qwen3:4b-instruct` generates answers in conversations
+- `qwen3:1.7b` generates document summaries
 
 ```bash
 ollama pull embeddinggemma
@@ -186,19 +128,9 @@ ollama pull qwen3:4b-instruct
 ollama pull qwen3:1.7b
 ```
 
-Za sažetke je izabran manji model zato što radi brže na računaru bez odgovarajuće GPU akceleracije. Ako poseban summary model nije podešen, aplikacija za sažetke koristi isti model kao i za razgovore.
+The smaller model is used for summaries because it runs faster on a machine without GPU acceleration. If no separate summary model is set, the chat model is used.
 
-## Konfiguracija
-
-Fajl `.env.example` sadrži primere promenljivih koje su potrebne za lokalni rad. Docker Compose automatski čita vrednosti iz root `.env` fajla, ako postoji. Frontend koristi promenljivu:
-
-```text
-VITE_API_BASE_URL=http://localhost:5080
-```
-
-Backend konfiguraciju čita iz `appsettings.json`, `appsettings.Development.json`, environment promenljivih i .NET User Secrets. Osetljive vrednosti ne treba upisivati u source kod niti commitovati.
-
-Primer lokalne Ollama konfiguracije:
+Example configuration:
 
 ```bash
 dotnet user-secrets set "AI:Provider" "OpenAICompatible" --project backend/Cogniva.Api
@@ -209,105 +141,66 @@ dotnet user-secrets set "AI:ChatModel" "qwen3:4b-instruct" --project backend/Cog
 dotnet user-secrets set "AI:SummaryModel" "qwen3:1.7b" --project backend/Cogniva.Api
 ```
 
-Ollama ne zahteva API ključ. Ako se koristi udaljeni OpenAI-compatible servis, ključ se podešava kroz `AI:ApiKey`, bez izlaganja u frontend promenljivama.
+Ollama needs no API key. For a remote OpenAI-compatible service, set the key through `AI:ApiKey`; it is never exposed to the frontend. Changing `ChatModel` or `SummaryModel` needs no reprocessing; changing `EmbeddingModel` or the number of dimensions requires reprocessing documents, because the stored vectors change.
 
-Promena `ChatModel` ili `SummaryModel` ne zahteva ponovnu obradu dokumenata. Promena `EmbeddingModel` ili broja dimenzija zahteva ponovnu obradu, jer se menjaju vektorske reprezentacije sačuvanih chunkova.
+Uploaded files are stored locally in `backend/Cogniva.Api/Storage/uploads`. Only PDF and DOCX files up to 20 MB are accepted.
 
-Otpremani dokumenti se lokalno čuvaju u `backend/Cogniva.Api/Storage/uploads`. Podrazumevana maksimalna veličina fajla je 20 MB, a prihvataju se samo PDF i DOCX dokumenti.
+## Configuration
 
-## Glavne funkcionalnosti
+`.env.example` lists the variables needed for local work, and Docker Compose reads a root `.env` file if present. The frontend uses:
 
-- registracija i prijava korisnika
-- JWT autentifikacija
-- otpremanje PDF i DOCX dokumenata
-- pregled i brisanje dokumenata
-- ekstrakcija i obrada teksta
-- podela teksta na chunkove i generisanje embeddinga
-- semantička pretraga pomoću pgvector-a
-- razgovori nad jednim ili više dokumenata
-- čuvanje istorije razgovora
-- prikaz izvora odgovora
-- generisanje AI sažetka dokumenta
-- ponovno generisanje neuspelog AI odgovora
-- kontrolna tabla sa osnovnim pregledom
+```text
+VITE_API_BASE_URL=http://localhost:5080
+```
+
+The backend reads configuration from `appsettings.json`, `appsettings.Development.json`, environment variables and .NET User Secrets. Secrets are never stored in source code.
 
 ## API
 
-Najvažniji endpointi su grupisani na sledeći način.
-
-Auth:
-
 ```http
-POST /api/auth/register
-POST /api/auth/login
-GET  /api/auth/me
-```
+POST   /api/auth/register
+POST   /api/auth/login
+GET    /api/auth/me
 
-Documents:
-
-```http
 GET    /api/documents
 GET    /api/documents/{id}
 POST   /api/documents/upload
 POST   /api/documents/{id}/process
 POST   /api/documents/{id}/summarize
 DELETE /api/documents/{id}
+
+POST   /api/conversations
+GET    /api/conversations
+GET    /api/conversations/{id}
+POST   /api/conversations/{id}/messages
+POST   /api/conversations/{id}/messages/{messageId}/retry
+
+GET    /api/dashboard
 ```
 
-Conversations:
+The full API can be explored and tested in Swagger while the backend is running.
 
-```http
-POST /api/conversations
-GET  /api/conversations
-GET  /api/conversations/{id}
-POST /api/conversations/{id}/messages
-POST /api/conversations/{id}/messages/{messageId}/retry
-```
+## Tests
 
-Dashboard:
-
-```http
-GET /api/dashboard
-```
-
-Kompletan pregled API-ja i testiranje endpointa dostupni su preko Swagger-a kada je backend pokrenut.
-
-## Testovi
-
-Backend ima xUnit testove u projektu `backend/Cogniva.Api.Tests`. Testovi okvirno pokrivaju:
-
-- ekstrakciju teksta i chunking
-- komunikaciju sa embedding i LLM servisima
-- RAG tok i pripremu konteksta
-- direktno i map-reduce generisanje sažetka
-- retry neuspelog AI odgovora
-
-Testovi se pokreću iz root foldera:
+The backend has xUnit tests in `backend/Cogniva.Api.Tests` covering text extraction and chunking, the embedding and LLM clients, the RAG flow and context preparation, direct and map-reduce summaries, and retrying a failed AI answer.
 
 ```bash
 dotnet test backend/Cogniva.sln
 ```
 
-Može se koristiti i opšta komanda `dotnet test` iz `backend` foldera.
+## Limitations
 
-## Ograničenja
+- No OCR, so scanned PDFs without a text layer are not supported
+- AI processing runs synchronously
+- Local models can be slow without GPU acceleration
+- Uploaded files are stored on local disk
+- No organizations, teams or billing
 
-Trenutna verzija projekta:
+## Possible improvements
 
-- nema OCR, pa skenirani PDF dokumenti bez tekstualnog sloja nisu podržani
-- AI obradu izvršava sinhrono
-- može sporije da radi sa lokalnim modelima bez GPU akceleracije
-- otpremljene fajlove čuva lokalno
-- nema korisničke organizacije i timove
-- nema naplatu i korisničke pakete
-
-## Moguća dalja unapređenja
-
-- OCR za skenirane dokumente
-- background obrada dokumenata i AI zahteva
-- čuvanje dokumenata u cloud storage servisu
-- streaming AI odgovora
-- korisničke organizacije i timovi
-- dodatne korisničke uloge i dozvole
-- podrška za cloud LLM providere
-- naplata i korisnički paketi
+- OCR for scanned documents
+- Background processing for documents and AI requests
+- Cloud file storage
+- Streaming AI answers
+- Organizations, teams, roles and permissions
+- Support for cloud LLM providers
